@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="UTF-8">
+<title>Sortera, gruppera och exportera</title>
+<script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+<style>
+body { 
+  font-family: Arial, sans-serif; 
+  background: #E8F4FF; 
+  color: #1A3C6B; 
+  padding: 20px; 
+  display: flex; 
+  flex-direction: column; 
+  align-items: center; 
+}
+
+h2, h3 { 
+  text-align: center; 
+  color: #1E4E8C; 
+}
+
+textarea { 
+  width: 85%; 
+  max-width: 900px; 
+  height: 400px; 
+  padding: 12px; 
+  font-size: 16px; 
+  border-radius: 10px; 
+  border: 1px solid #A0C4FF; 
+  resize: vertical; 
+  margin-bottom: 20px; 
+  white-space: pre; 
+  font-family: monospace; 
+  background: #F0FAFF;
+  color: #1A3C6B;
+}
+
+#buttons { 
+  margin-bottom: 20px; 
+  display: flex; 
+  flex-wrap: wrap; 
+  gap: 10px; 
+  justify-content: center; 
+}
+
+button { 
+  background-color: #4A90E2; 
+  color: white; 
+  border: none; 
+  padding: 12px 20px; 
+  font-size: 16px; 
+  border-radius: 8px; 
+  cursor: pointer; 
+  transition: background-color 0.2s; 
+}
+
+button:hover { 
+  background-color: #6BB0FF; 
+}
+
+#previewTable, #groupTable { 
+  width: 85%; 
+  max-width: 900px; 
+  border-collapse: collapse; 
+  margin-top: 20px; 
+  margin-bottom: 20px; 
+  background: #F0FAFF;
+}
+
+th, td { 
+  border: 1px solid #A0C4FF; 
+  padding: 8px; 
+  text-align: left; 
+  color: #1A3C6B;
+}
+
+th { 
+  background-color: #CCE5FF; 
+}
+
+@media (max-width: 600px) { 
+  textarea, #previewTable, #groupTable, button { width: 95%; } 
+  #buttons { flex-direction: column; gap: 10px; } 
+}
+
+/* Utskrift: bara tabeller */
+@media print {
+  body * { visibility: hidden; }
+  #previewTable, #groupContainer, #previewTable * , #groupContainer * { visibility: visible; }
+  #previewTable, #groupContainer { position: absolute; top: 0; left: 0; width: 100%; }
+}
+</style>
+</head>
+<body>
+
+<h2>Sortera, gruppera och exportera</h2>
+<textarea id="inputText" placeholder="Klistra in din text här (Namn Starttid-Sluttid)..."></textarea>
+
+<div id="buttons">
+  <button onclick="sortText('alphabetical')">Sortera alfabetiskt</button>
+  <button onclick="sortText('startTime')">Sortera efter starttid + alfabetiskt</button>
+  <button onclick="sortText('endTime')">Sortera efter stopptid + alfabetiskt</button>
+  <button onclick="sortText('startThenEnd')">Sortera starttid → stopptid → namn</button>
+  <button onclick="toggleColumnOrder()">Växla kolumnordning</button>
+  <button onclick="exportToExcel()">Exportera som Excel</button>
+</div>
+
+<h3>Förhandsgranskning:</h3>
+<table id="previewTable">
+  <thead>
+    <tr>
+      <th>Namn</th>
+      <th>Starttid</th>
+      <th>Sluttid</th>
+    </tr>
+  </thead>
+  <tbody></tbody>
+</table>
+
+<!-- Skriv ut-knapp -->
+<button onclick="window.print()" style="margin-bottom:10px;">Skriv ut</button>
+
+<!-- Collapsible gruppstatistik -->
+<div>
+  <button type="button" onclick="toggleGroup()" style="margin-bottom:5px;">
+    Antal personer per starttid ⯆
+  </button>
+  <div id="groupContainer" style="display:none;">
+    <table id="groupTable">
+      <thead>
+        <tr>
+          <th>Starttid</th>
+          <th>Antal</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+let columnsSwapped = false;
+
+// Parser för Namn, Starttid och Sluttid
+function parseLine(line) {
+  const timeMatch = line.match(/(\d{1,2}:\d{2})-(\d{1,2}:\d{2})/);
+  let startTime = '';
+  let endTime = '';
+  let name = line;
+  if (timeMatch) {
+    startTime = timeMatch[1];
+    endTime = timeMatch[2];
+    name = line.replace(timeMatch[0], '').replace(/[-–]/, '').trim();
+  }
+  return { name, startTime, endTime };
+}
+
+// Konvertera tid till minuter
+function timeToMinutes(time) {
+  if (!time) return 0;
+  let [h, m] = time.split(':').map(Number);
+  return h*60 + m;
+}
+
+// Sortering
+function sortText(method) {
+  const text = document.getElementById('inputText').value;
+  let lines = text.split('\n').filter(line => line.trim() !== '');
+  
+  lines.sort((a, b) => {
+    const pa = parseLine(a);
+    const pb = parseLine(b);
+    if (method === 'alphabetical') {
+      return pa.name.localeCompare(pb.name);
+    } else if (method === 'startTime') {
+      return timeToMinutes(pa.startTime) - timeToMinutes(pb.startTime) || pa.name.localeCompare(pb.name);
+    } else if (method === 'endTime') {
+      return timeToMinutes(pa.endTime) - timeToMinutes(pb.endTime) || pa.name.localeCompare(pb.name);
+    } else if (method === 'startThenEnd') {
+      return timeToMinutes(pa.startTime) - timeToMinutes(pb.startTime) ||
+             timeToMinutes(pa.endTime) - timeToMinutes(pb.endTime) ||
+             pa.name.localeCompare(pb.name);
+    }
+  });
+
+  updatePreview(lines);
+  document.getElementById('inputText').value = lines.join('\n');
+}
+
+// Växla kolumnordning
+function toggleColumnOrder() {
+  columnsSwapped = !columnsSwapped;
+  const tbody = document.querySelector('#previewTable tbody');
+  Array.from(tbody.rows).forEach(row => {
+    row.insertBefore(row.cells[1], row.cells[0]);
+  });
+  const ths = document.querySelectorAll('#previewTable th');
+  if(columnsSwapped){
+    ths[0].textContent="Starttid";
+    ths[1].textContent="Namn";
+  } else {
+    ths[0].textContent="Namn";
+    ths[1].textContent="Starttid";
+  }
+}
+
+// Toggle gruppstatistik
+function toggleGroup() {
+  const container = document.getElementById('groupContainer');
+  container.style.display = container.style.display === 'none' ? 'block' : 'none';
+}
+
+// Uppdatera tabell och gruppstatistik
+function updatePreview(lines) {
+  const tbody = document.querySelector('#previewTable tbody');
+  tbody.innerHTML = '';
+  const times = {};
+  lines.forEach(line=>{
+    const p=parseLine(line);
+    const row=document.createElement('tr');
+    const c1=document.createElement('td'), c2=document.createElement('td'), c3=document.createElement('td');
+    c1.textContent=p.name;
+    c2.textContent=p.startTime;
+    c3.textContent=p.endTime;
+    row.appendChild(c1); row.appendChild(c2); row.appendChild(c3);
+    tbody.appendChild(row);
+    if(p.startTime) times[p.startTime]=(times[p.startTime]||0)+1;
+  });
+  if(columnsSwapped) toggleColumnOrder();
+
+  const groupBody=document.querySelector('#groupTable tbody');
+  groupBody.innerHTML='';
+  Object.keys(times).sort().forEach(t=>{
+    const row=document.createElement('tr');
+    const timeCell=document.createElement('td'), countCell=document.createElement('td');
+    timeCell.textContent=t; countCell.textContent=times[t];
+    row.appendChild(timeCell); row.appendChild(countCell);
+    groupBody.appendChild(row);
+  });
+}
+
+// Export till riktig Excel (XLSX) med fasta kolumnbredder
+function exportToExcel() {
+  const tbody = document.querySelector('#previewTable tbody');
+  const data = Array.from(tbody.rows).map(row => ({
+    Namn: row.cells[0].textContent,
+    Starttid: row.cells[1].textContent,
+    Sluttid: row.cells[2].textContent
+  }));
+
+  const wb = XLSX.utils.book_new();
+  const ws = XLSX.utils.json_to_sheet(data);
+
+  // Fasta kolumnbredder
+  ws['!cols'] = [
+    { wch: 25 }, // Namn
+    { wch: 12 }, // Starttid
+    { wch: 12 }  // Sluttid
+  ];
+
+  XLSX.utils.book_append_sheet(wb, ws, "Arbetstid");
+  XLSX.writeFile(wb, "export.xlsx");
+}
+</script>
+
+</body>
+</html>
